@@ -241,5 +241,54 @@ class PdfComErro(Base):
         self.assertEqual(fechados, [True])
 
 
+class EstruturaDoPdf(Base):
+    def corpo(self, *paginas):
+        """Cada página é uma lista de (altura, texto)."""
+        doc = pymupdf.open()
+        for linhas in paginas:
+            pagina = doc.new_page()
+            for y, texto in linhas:
+                pagina.insert_text((72, y), texto, fontsize=11)
+        caminho = os.path.join(self.entrada, "estrutura.pdf")
+        doc.save(caminho)
+        with tempfile.TemporaryDirectory() as midia:
+            return tu.pdf_to_html(caminho, midia).split("<body>")[1]
+
+    def test_inicial_de_nome_nao_vira_lista(self):
+        corpo = self.corpo([(200, "A. Silva escreveu o parecer sobre o caso.")])
+        self.assertIn("<p>A. Silva escreveu", corpo)
+        self.assertNotIn("<li>", corpo)
+
+    def test_iniciais_fora_de_sequencia_nao_viram_lista(self):
+        corpo = self.corpo([(200, "J. Souza abriu a reuniao."), (260, "M. Costa encerrou.")])
+        self.assertNotIn("<li>", corpo)
+
+    def test_letras_em_sequencia_continuam_sendo_lista(self):
+        juntas = self.corpo([(200, "a) primeiro item"), (213, "b) segundo item")])
+        separadas = self.corpo([(200, "A. primeiro item"), (260, "B. segundo item")])
+        for corpo in (juntas, separadas):
+            self.assertEqual(corpo.count("<li>"), 2)
+            self.assertIn("<li>primeiro item</li>", corpo)
+
+    def paginas_com_margens(self, n):
+        return [[(40, "Relatorio Interno - Confidencial"), (200, f"Corpo exclusivo {'abcdefgh'[i]} do texto."),
+                 (800, f"Empresa Exemplo - folha {i + 1}")] for i in range(n)]
+
+    def test_cabecalho_e_rodape_repetidos_aparecem_uma_vez(self):
+        corpo = self.corpo(*self.paginas_com_margens(4))
+        self.assertEqual(corpo.count("Relatorio Interno"), 1)
+        self.assertEqual(corpo.count("Empresa Exemplo"), 1)
+        self.assertEqual(corpo.count("Corpo exclusivo"), 4)
+
+    def test_frase_repetida_no_meio_da_pagina_fica(self):
+        corpo = self.corpo(*[[(400, "Assinatura do responsavel")]] * 3)
+        self.assertEqual(corpo.count("Assinatura do responsavel"), 3)
+
+    def test_texto_de_margem_que_nao_se_repete_fica(self):
+        corpo = self.corpo([(40, "Introducao ao tema")], [(40, "Metodo adotado")], [(40, "Resultados obtidos")])
+        for titulo in ("Introducao ao tema", "Metodo adotado", "Resultados obtidos"):
+            self.assertIn(titulo, corpo)
+
+
 if __name__ == "__main__":
     unittest.main()

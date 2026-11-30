@@ -266,6 +266,52 @@ def _table_html(tabela):
     return "\n".join(partes)
 
 
+def _texto_da_linha(linha):
+    return "".join(s["text"] for s in linha["spans"]).strip()
+
+
+def _blocos_repetidos(paginas):
+    """Cabeçalhos e rodapés: texto no topo ou no pé que se repete em pelo menos metade das páginas
+    (no mínimo duas), ignorando os números. Devolve os blocos a descartar; a primeira ocorrência
+    fica, para não perder um título ou aviso que só exista ali."""
+    ocorrencias = {}
+    for n, (page, dados, _) in enumerate(paginas):
+        altura = page.rect.height
+        for bloco in dados["blocks"]:
+            _, y0, _, y1 = bloco["bbox"]
+            zona = "topo" if y1 < altura * 0.12 else "pe" if y0 > altura * 0.88 else None
+            texto = " ".join(_texto_da_linha(l) for l in bloco.get("lines", [])).strip()
+            if zona and texto:
+                chave = (zona, re.sub(r"\d+", "#", " ".join(texto.split()).casefold()))
+                ocorrencias.setdefault(chave, []).append((n, id(bloco)))
+    minimo = max(2, (len(paginas) + 1) // 2)
+    return {
+        bloco for lista in ocorrencias.values() if len({n for n, _ in lista}) >= minimo
+        for _, bloco in lista[1:]
+    }
+
+
+_LETRA = re.compile(r"^\s*([a-zA-Z])([.)])\s+")
+
+
+def _itens_com_letra(blocos):
+    """Uma letra seguida de "." ou ")" só abre item de lista se houver a vizinha em sequência (a, b...)
+    no mesmo bloco ou no bloco ao lado; sozinha, costuma ser inicial de nome ("A. Silva").
+    Devolve os pares (id do bloco, texto da linha) que são itens."""
+    marcas = []
+    for i, bloco in enumerate(blocos):
+        for linha in bloco.get("lines", []):
+            texto = _texto_da_linha(linha)
+            m = _LETRA.match(texto)
+            if m:
+                marcas.append((i, (id(bloco), texto), m.group(1), m.group(2)))
+    itens = set()
+    for (i, a, letra_a, sinal_a), (j, b, letra_b, sinal_b) in zip(marcas, marcas[1:]):
+        if j - i <= 1 and sinal_a == sinal_b and ord(letra_b) == ord(letra_a) + 1:
+            itens.update((a, b))
+    return itens
+
+
 def pdf_to_html(path, media_dir):
     """Reconstrói a estrutura de um PDF (títulos, parágrafos, listas, tabelas e imagens) em HTML.
     As imagens são gravadas em media_dir e referenciadas por caminho relativo a ele."""
@@ -309,6 +355,17 @@ def pdf_to_html(path, media_dir):
                      reverse=True)
     nivel = {t: min(i + 1, 3) for i, t in enumerate(maiores)}
 
+    repetidos = _blocos_repetidos(paginas)
+    letras = _itens_com_letra(
+        [b for _, dados, _ in paginas for b in dados["blocks"] if id(b) not in repetidos]
+    )
+
+    def marcador_numerado(bloco, texto):
+        m = _NUMBERED.match(texto)
+        if m and m.group(1).isalpha() and (id(bloco), texto.strip()) not in letras:
+            return None
+        return m
+
     os.makedirs(media_dir, exist_ok=True)
     partes = []
     n_img = 0
@@ -326,6 +383,8 @@ def pdf_to_html(path, media_dir):
         altura = page.rect.height
         for bloco in dados["blocks"]:
             bbox = bloco["bbox"]
+            if id(bloco) in repetidos:
+                continue
 
             idx = next((i for i, a in enumerate(areas) if _inside(bbox, a)), None)
             if idx is not None:
@@ -383,7 +442,7 @@ def pdf_to_html(path, media_dir):
 
             # listas: cada linha que começa com marcador abre um item novo
             primeira = html.unescape(re.sub(r"<[^>]+>", "", linhas[0])).lstrip()
-            numerada = _NUMBERED.match(primeira)
+            numerada = marcador_numerado(bloco, primeira)
             if primeira.startswith(_BULLETS) or numerada:
                 tipo = "ol" if numerada else "ul"
                 if lista_aberta != tipo:
@@ -393,7 +452,7 @@ def pdf_to_html(path, media_dir):
                 itens, atual = [], []
                 for l in linhas:
                     puro = html.unescape(re.sub(r"<[^>]+>", "", l)).lstrip()
-                    if (puro.startswith(_BULLETS) or _NUMBERED.match(puro)) and atual:
+                    if (puro.startswith(_BULLETS) or marcador_numerado(bloco, puro)) and atual:
                         itens.append(atual)
                         atual = []
                     atual.append(l)
