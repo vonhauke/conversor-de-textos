@@ -1,0 +1,5 @@
+customtkinter
+pillow
+tkinterdnd2
+pypandoc_binary
+pymupdf
