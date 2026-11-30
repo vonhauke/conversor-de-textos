@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar dependências
-        run: pip install pyinstaller -r requirements.txt
+        run: pip install pyinstaller==6.22.3 -r requirements.txt
       - name: Testes
         run: python -m unittest discover -s tests -v
       - name: Gerar o .exe
@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar dependências
-        run: pip install pyinstaller -r requirements.txt
+        run: pip install pyinstaller==6.22.3 -r requirements.txt
       - name: Testes
         run: python -m unittest discover -s tests -v
       - name: Gerar o .app

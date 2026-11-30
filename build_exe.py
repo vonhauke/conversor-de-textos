@@ -1,7 +1,7 @@
 """Gera "Conversor de Textos.exe" (arquivo único) em dist/.
 
 Uso:
-    pip install pyinstaller -r requirements.txt
+    pip install pyinstaller==6.22.3 -r requirements.txt
     python build_exe.py
 """
 

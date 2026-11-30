@@ -15,7 +15,7 @@ import queue
 import sys
 import threading
 import tkinter as tk
-import traceback
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from tkinter import filedialog, messagebox
 
@@ -187,9 +187,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         fonte = cfg.get("pdf_fonte") if cfg.get("pdf_fonte") in tu.PDF_FONTS else "Serifada"
         pasta = cfg.get("pasta_saida") if isinstance(cfg.get("pasta_saida"), str) else ""
 
-        # Pasta escolhida em "Trocar" (lembrada entre usos) ou, se não houver, a do primeiro arquivo.
+        # Pasta escolhida em "Trocar" (lembrada entre usos). Vazia: cada arquivo é salvo na própria pasta.
         self.pasta_escolhida = pasta if os.path.isdir(pasta) else ""
-        self.pasta_padrao = ""
         self.output_format = tk.StringVar(value=formato)
         self.pdf_page = tk.StringVar(value=pagina)
         self.pdf_font = tk.StringVar(value=fonte)
@@ -199,13 +198,13 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         # As threads de conversão não mexem na janela: deixam avisos aqui e a janela os lê.
         self._avisos = queue.Queue()
         self._converting = False
-        self._config_mudou_durante_lote = False
         self._format_buttons = {}
         self._cor_borda_drop = COL_DROP_BORDER
 
         self._build_ui()
         self._encaixar_conteudo()
 
+        self._config_anterior = self._config_atual()
         for var in (self.output_format, self.pdf_page, self.pdf_font):
             var.trace_add("write", lambda *_: self._config_mudou())
         self.protocol("WM_DELETE_WINDOW", self._fechar)
@@ -219,15 +218,22 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         }
 
     def _fechar(self):
+        if self._converting and not messagebox.askyesno(
+            "Fechar o Conversor de Textos?",
+            "Há uma conversão em andamento. Se fechar, os arquivos que ainda não começaram não serão "
+            "convertidos; os que já começaram terminam antes de o programa encerrar.\n\nFechar mesmo assim?",
+        ):
+            return
         salvar_config(self._config_atual())
         self._cancel_event.set()  # arquivos que ainda não começaram não são convertidos
         self.destroy()
 
     def _config_mudou(self):
         """Com outro formato, opção ou pasta, o que já foi convertido precisa ser feito de novo."""
-        if self._converting:
-            self._config_mudou_durante_lote = True
+        # durante o lote, a comparação fica para o fim dele
+        if self._converting or self._config_atual() == self._config_anterior:
             return
+        self._config_anterior = self._config_atual()
         mudou = False
         for item in self.files:
             if item["status"] == STATUS_CONCLUIDO:
@@ -591,10 +597,6 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         br = ctk.CTkFrame(self.bottom_run, fg_color="transparent")
         br.grid(row=2, column=0, sticky="ew", padx=16, pady=(8, 14))
         br.grid_columnconfigure(0, weight=1)
-        self.summary_label = ctk.CTkLabel(
-            br, text="", text_color=COL_MUTED, font=(FONT, 12), anchor="w",
-        )
-        self.summary_label.grid(row=0, column=0, sticky="w")
         ctk.CTkButton(
             br, text="Cancelar", fg_color=COL_CARD_ALT, hover_color=COL_BADGE_BG,
             text_color=COL_TEXT, corner_radius=10, height=36, width=110,
@@ -658,7 +660,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def _update_subtitle(self):
         if self.files:
-            self.subtitle_label.configure(text=f"{len(self.files)} arquivos na fila")
+            n = len(self.files)
+            self.subtitle_label.configure(text=f"{n} {'arquivo' if n == 1 else 'arquivos'} na fila")
         else:
             self.subtitle_label.configure(text="Converta documentos de qualquer formato para qualquer formato")
 
@@ -696,9 +699,6 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             item = {"path": path, "status": STATUS_PENDENTE, "log": "", "row": None}
             self.files.append(item)
             self._rows_pendentes.append(item)
-        if not self.pasta_padrao:
-            self.pasta_padrao = os.path.dirname(paths[0])
-            self._refresh_dest()
         self._update_subtitle()
         self._refresh_visibility()
         self._refresh_bottom_bar()
@@ -745,9 +745,6 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                     item["row"].set_status(status)
 
     # -------------------------------------------------------------- ações
-    def _pasta_saida(self):
-        return self.pasta_escolhida or self.pasta_padrao
-
     @staticmethod
     def _abreviar(caminho, limite=60):
         if len(caminho) <= limite:
@@ -759,7 +756,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self.dest_label.configure(text=self._abreviar(self.pasta_escolhida, 48))
             self.padrao_btn.pack(side="right", before=self.dest_label)
         else:
-            self.dest_label.configure(text=self._abreviar(self.pasta_padrao) or "Pasta do primeiro arquivo adicionado")
+            self.dest_label.configure(text="Mesma pasta de cada arquivo")
             self.padrao_btn.pack_forget()
 
     def _pick_output_dir(self):
@@ -780,9 +777,11 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         items = [f for f in self.files if f["status"] != STATUS_CONCLUIDO]
         if not items:
             return
-        out_dir = self._pasta_saida()
-        if not out_dir:
-            messagebox.showwarning("Atenção", "Escolha uma pasta de saída.")
+        out_dir = self.pasta_escolhida
+        if out_dir and not os.path.isdir(out_dir):
+            messagebox.showwarning(
+                "Atenção", f"A pasta de saída não foi encontrada:\n{out_dir}\n\nEscolha outra em Trocar."
+            )
             return
 
         out_format = self.output_format.get()
@@ -795,14 +794,13 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self._set_item_status(item["path"], STATUS_PENDENTE)
             item["log"] = ""
 
-        salvar_config(self._config_atual())
+        self._config_anterior = self._config_atual()
+        salvar_config(self._config_anterior)
         self._cancel_event.clear()
         self._converting = True
-        self._config_mudou_durante_lote = False
         self.overall_progress.set(0)
         self.overall_pct_label.configure(text="0%")
         self.convert_label.configure(text=f"Convertendo · 0 de {len(items)} prontos")
-        self.summary_label.configure(text="")
         self._refresh_bottom_bar()
 
         thread = threading.Thread(
@@ -836,9 +834,11 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         lock = threading.Lock()
         contagem = {"ok": 0, "erro": 0, "prontas": 0}
 
-        def caminho_saida(base_name, ext):
+        def caminho_saida(path, ext):
+            base_name = os.path.splitext(os.path.basename(path))[0]
+            pasta = out_dir or os.path.dirname(os.path.abspath(path))
             with lock:
-                return self._unique_output_path(base_name, ext, out_dir, used_names)
+                return self._unique_output_path(base_name, ext, pasta, used_names)
 
         def converter(item):
             path = item["path"]
@@ -846,12 +846,15 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                 self._ui(self._set_item_status, path, STATUS_CANCELADO)
                 return
             self._ui(self._set_item_status, path, STATUS_CONVERTENDO)
-            base_name = os.path.splitext(os.path.basename(path))[0]
             try:
-                tu.convert(path, out_format, lambda ext: caminho_saida(base_name, ext), **opcoes)
+                tu.convert(path, out_format, lambda ext: caminho_saida(path, ext), **opcoes)
                 status = STATUS_CONCLUIDO
-            except Exception:
-                item["log"] = traceback.format_exc()
+            except Exception as e:
+                motivo = str(e).strip()
+                # RuntimeError e ValueError já trazem mensagem escrita para o usuário
+                if not isinstance(e, (RuntimeError, ValueError)) or not motivo:
+                    motivo = f"{type(e).__name__}: {motivo}"
+                item["log"] = motivo
                 status = STATUS_ERRO
             with lock:
                 contagem["ok" if status == STATUS_CONCLUIDO else "erro"] += 1
@@ -876,27 +879,29 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         """nome_convertido.ext, sem repetir nomes do lote nem sobrescrever arquivos que já existem."""
         candidate = f"{base_name}_convertido{ext}"
         counter = 1
-        while candidate in used_names or os.path.exists(os.path.join(out_dir, candidate)):
+
+        def chave(nome):
+            return unicodedata.normalize("NFC", os.path.join(out_dir, nome)).casefold()
+
+        while chave(candidate) in used_names or os.path.exists(os.path.join(out_dir, candidate)):
             candidate = f"{base_name}_convertido_{counter}{ext}"
             counter += 1
-        used_names.add(candidate)
+        used_names.add(chave(candidate))
         return os.path.join(out_dir, candidate)
 
     def _on_batch_done(self, done_count, error_count, total):
         self._converting = False
 
         if self._cancel_event.is_set():
-            self.summary_label.configure(text=f"Cancelado. {done_count}/{total} concluídos antes de parar.")
+            resumo = f"Cancelado. {done_count}/{total} concluídos antes de parar."
         elif error_count:
-            self.summary_label.configure(
-                text=f"Concluído com erros: {done_count} ok, {error_count} com erro de {total}."
-            )
+            resumo = f"Concluído com erros: {done_count} ok, {error_count} com erro de {total}."
         else:
-            self.summary_label.configure(text=f"Concluído: {done_count}/{total} arquivos convertidos.")
+            resumo = f"Concluído: {done_count}/{total} arquivos convertidos."
 
         self._refresh_bottom_bar()
-        if self._config_mudou_durante_lote:
-            self._config_mudou()
+        self.idle_label.configure(text=resumo)
+        self._config_mudou()
 
 
 if __name__ == "__main__":

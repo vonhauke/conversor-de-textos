@@ -10,7 +10,7 @@ So funciona rodando no proprio Mac (o PyInstaller nao faz build cruzado).
 
 Uso:
     cd mac
-    pip3 install pyinstaller -r ../requirements.txt
+    pip3 install pyinstaller==6.22.3 -r ../requirements.txt
     python3 build_mac.py
 
 O app e copiado automaticamente para a pasta Aplicativos (/Applications)

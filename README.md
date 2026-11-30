@@ -44,8 +44,8 @@ Não precisa instalar nada: o pandoc e todo o resto já vão dentro do app.
 | `.pptx` `.xlsx` `.csv` `.tsv` `.ipynb` | AsciiDoc, Org-mode, Typst, MediaWiki, DokuWiki, Textile, Jira, BBCode, |
 | `.tex` `.rst` `.org` `.adoc` `.typ` `.wiki` `.textile` `.fb2` `.xml` (DocBook) `.opml` `.djot` | FictionBook, DocBook, Jupyter e Markdown do pandoc |
 
-\* `.doc` (Word 97-2003): no Mac é lido pelo próprio sistema; no Windows, só com o Word instalado (e o pacote
-`pywin32`). Sem isso, abra no Word ou LibreOffice e salve como `.docx`.
+\* `.doc` (Word 97-2003): no Mac é lido pelo próprio sistema; no Windows, abra no Word ou LibreOffice e salve
+como `.docx`.
 
 ### Como cada formato é gravado
 
@@ -81,7 +81,7 @@ python main.py
 1. **Arraste documentos ou pastas** para a janela, ou clique em **+ Adicionar arquivos** (ou na área pontilhada).
 2. Escolha o formato em **Converter para** (os menos comuns ficam em **Outros**). Para PDF, escolha também a
    página e a fonte.
-3. Se quiser, troque a pasta em **Salvar em** (padrão: a pasta do primeiro arquivo adicionado). A pasta escolhida
+3. Se quiser, troque a pasta em **Salvar em** (padrão: cada arquivo é salvo na própria pasta). A pasta escolhida
    fica guardada para as próximas vezes; **Usar pasta do arquivo** volta ao padrão.
 4. Clique em **Converter tudo**.
 
@@ -102,7 +102,7 @@ Leva cerca de 30 segundos.
 ## Gerar o .exe (Windows)
 
 ```
-pip install pyinstaller -r requirements.txt
+pip install pyinstaller==6.22.3 -r requirements.txt
 python build_exe.py
 ```
 
@@ -114,7 +114,7 @@ Só funciona rodando no próprio Mac (o PyInstaller não faz build cruzado).
 
 ```
 cd mac
-pip3 install pyinstaller -r ../requirements.txt
+pip3 install pyinstaller==6.22.3 -r ../requirements.txt
 python3 build_mac.py
 ```
 

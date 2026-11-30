@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -161,6 +162,13 @@ class Casos(Base):
         self.assertIn("Relatório anual", md)
         self.assertNotIn("Apple-tab-span", md)
 
+    def test_doc_no_windows_sem_pywin32_orienta_a_salvar_como_docx(self):
+        with mock.patch.object(tu.sys, "platform", "win32"), mock.patch.dict(sys.modules, {"win32com": None}):
+            with self.assertRaises(RuntimeError) as erro:
+                tu._doc_to_docx("velho.doc", self.saida)
+        self.assertEqual(str(erro.exception), "Arquivos .doc (Word 97-2003) só podem ser lidos no Mac. "
+                         "Abra o arquivo no Word ou no LibreOffice e salve como .docx.")
+
     def test_formato_desconhecido(self):
         with self.assertRaises(ValueError):
             self.conv(self.md, "exe")
@@ -171,6 +179,66 @@ class Casos(Base):
         with self.assertRaises(RuntimeError):
             self.conv(p, "pdf", nome="ruim_pdf")
         self.assertFalse(os.path.exists(os.path.join(self.saida, "ruim_pdf.pdf")))
+
+
+class Portugues(Base):
+    def corpo_do_pdf(self, linhas):
+        doc = pymupdf.open()
+        pagina = doc.new_page()
+        # TextWriter grava Unicode; o insert_text trocaria o travessão por "·"
+        escritor = pymupdf.TextWriter(pagina.rect)
+        for i, texto in enumerate(linhas):
+            escritor.append((72, 100 + 13 * i), texto, font=pymupdf.Font("helv"), fontsize=11)
+        escritor.write_text(pagina)
+        caminho = os.path.join(self.entrada, "pt.pdf")
+        doc.save(caminho)
+        with tempfile.TemporaryDirectory() as midia:
+            return tu.pdf_to_html(caminho, midia).split("<body>")[1]
+
+    def test_hifen_de_composto_e_mantido(self):
+        self.assertEqual(tu._join_lines(["Seja bem-", "vindo"]), "Seja bem-vindo")
+        self.assertEqual(tu._join_lines(["na segunda-", "feira"]), "na segunda-feira")
+        self.assertEqual(tu._join_lines(["um p\u00e9-de-", "moleque"]), "um p\u00e9-de-moleque")
+
+    def test_hifen_de_quebra_de_linha_e_removido(self):
+        self.assertEqual(tu._join_lines(["a informa-", "\u00e7\u00e3o"]), "a informa\u00e7\u00e3o")
+
+    def test_o_proprio_documento_decide_o_hifen(self):
+        corpo = self.corpo_do_pdf(["O guarda-chuva novo ficou na sala. Pegue o guarda-", "chuva antes de sair."])
+        self.assertIn("Pegue o guarda-chuva antes", corpo)
+
+    def test_travessao_de_dialogo_nao_vira_lista(self):
+        corpo = self.corpo_do_pdf(["\u2013 Vamos embora agora.", "\u2013 Ainda n\u00e3o."])
+        self.assertNotIn("<li>", corpo)
+        self.assertEqual(corpo.count("<p>\u2013 "), 2)
+
+    def test_travessao_no_meio_da_frase_nao_quebra_o_paragrafo(self):
+        corpo = self.corpo_do_pdf(["O plano, segundo o autor", "\u2013 e ningu\u00e9m discorda \u2013 vale."])
+        self.assertEqual(corpo.count("<p>"), 1)
+
+
+class PdfComErro(Base):
+    def test_fecha_o_arquivo_e_mantem_o_erro_original(self):
+        destino = os.path.join(self.saida, "falha.pdf")
+        original = pymupdf.DocumentWriter
+        fechados = []
+
+        class Writer:
+            def __init__(self, caminho):
+                self.real = original(caminho)
+
+            def __getattr__(self, nome):
+                return getattr(self.real, nome)
+
+            def close(self):
+                fechados.append(True)
+                self.real.close()
+
+        with mock.patch.object(pymupdf, "DocumentWriter", Writer), \
+                mock.patch.object(pymupdf.Story, "draw", side_effect=ValueError("falha ao desenhar")):
+            with self.assertRaisesRegex(ValueError, "falha ao desenhar"):
+                tu.html_to_pdf("<p>oi</p>", self.entrada, destino)
+        self.assertEqual(fechados, [True])
 
 
 if __name__ == "__main__":
