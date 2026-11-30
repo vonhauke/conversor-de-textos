@@ -1,0 +1,65 @@
+name: Gerar builds
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências
+        run: pip install pyinstaller -r requirements.txt
+      - name: Testes
+        run: python -m unittest discover -s tests -v
+      - name: Gerar o .exe
+        run: python build_exe.py
+      - name: Conferir o .exe
+        run: if (!(Test-Path "dist\Conversor de Textos.exe")) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ConversorDeTextos-Windows
+          path: dist/Conversor de Textos.exe
+          retention-days: 30
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            nome: AppleSilicon
+          - os: macos-15-intel
+            nome: Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências
+        run: pip install pyinstaller -r requirements.txt
+      - name: Testes
+        run: python -m unittest discover -s tests -v
+      - name: Gerar o .app
+        run: cd mac && python build_mac.py
+      - name: Conferir se o app abre e continua aberto
+        run: |
+          APP="/Applications/Conversor de Textos.app"
+          test -d "$APP"
+          "$APP/Contents/MacOS/Conversor de Textos" &
+          PID=$!
+          sleep 20
+          kill -0 $PID
+          kill $PID
+      - name: Compactar
+        run: ditto -c -k --keepParent "/Applications/Conversor de Textos.app" "ConversorDeTextos-Mac-${{ matrix.nome }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ConversorDeTextos-Mac-${{ matrix.nome }}
+          path: ConversorDeTextos-Mac-${{ matrix.nome }}.zip
+          retention-days: 30
