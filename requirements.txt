@@ -1,5 +1,5 @@
-customtkinter
-pillow
-tkinterdnd2
-pypandoc_binary
-pymupdf
+customtkinter==6.0.0
+pillow==13.0.0
+tkinterdnd2==0.7.0
+pypandoc_binary==1.17
+pymupdf==1.28.2
