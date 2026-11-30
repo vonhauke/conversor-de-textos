@@ -17,6 +17,24 @@ Conversor de Imagens e do Conversor de Vídeos, com o mesmo visual. O motor é o
 - Em caso de erro, o botão **ver detalhes** mostra o motivo
 - Os arquivos convertidos são salvos como `nome_convertido.formato`, sem sobrescrever os originais nem conversões anteriores
 
+## Baixar e usar
+
+Abra a página de [**Releases**](https://github.com/vonhauke/conversor-de-textos/releases/latest) e baixe o arquivo do seu computador:
+
+| Computador | Arquivo |
+|------------|---------|
+| Windows | `ConversorDeTextos-Windows.exe` |
+| Mac com chip Apple (M1, M2, M3, M4) | `ConversorDeTextos-Mac-AppleSilicon.zip` |
+| Mac com processador Intel (antes de 2020) | `ConversorDeTextos-Mac-Intel.zip` |
+
+Não precisa instalar nada: o pandoc e todo o resto já vão dentro do app.
+
+> **Windows:** na primeira vez, o Windows pode mostrar um aviso azul (SmartScreen), porque o programa não é assinado.
+> Clique em **Mais informações → Executar assim mesmo**.
+>
+> **Mac:** descompacte o `.zip` e arraste o app para Aplicativos. Na primeira vez, clique com o botão direito → **Abrir**,
+> ou vá em Ajustes do Sistema → Privacidade e Segurança → **Abrir Mesmo Assim**.
+
 ## Formatos
 
 | Entrada | Saída |
