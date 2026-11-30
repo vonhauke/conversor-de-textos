@@ -63,6 +63,8 @@ como `.docx`.
 ### Limites
 
 - **PDF escaneado** (foto/digitalização, sem texto selecionável) não tem texto para extrair: precisaria de OCR. O app avisa.
+- Na leitura de PDF, cabeçalhos e rodapés repetidos aparecem só uma vez, e uma letra com ponto (`A.`) só vira
+  item de lista quando há a letra seguinte logo depois.
 - A leitura de PDF é uma reconstrução: PDFs com várias colunas ou diagramação complexa podem sair com a ordem dos
   blocos trocada. Documentos simples (relatórios, artigos, apostilas) saem bem.
 - PDF protegido por senha não é aberto.
