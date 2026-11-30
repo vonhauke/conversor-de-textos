@@ -7,6 +7,8 @@ import sys
 import tempfile
 import time
 import unittest
+import unicodedata
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -170,7 +172,7 @@ class LembraEscolhas(AppBase):
         self.assertEqual(self.app.output_format.get(), "pdf")
         self.assertEqual(self.app.pdf_page.get(), "Carta")
         self.assertEqual(self.app.pdf_font.get(), "Sem serifa")
-        self.assertEqual(self.app._pasta_saida(), self.saida)
+        self.assertEqual(self.app.pasta_escolhida, self.saida)
 
     def test_config_corrompida_usa_padroes(self):
         os.makedirs(os.path.dirname(main.CONFIG_PATH), exist_ok=True)
@@ -189,6 +191,99 @@ class LembraEscolhas(AppBase):
         self.assertEqual(self.app.output_format.get(), "docx")
         self.assertEqual(self.app.pdf_page.get(), "A4")
         self.assertEqual(self.app.pdf_font.get(), "Serifada")
+
+
+class Revisao(AppBase):
+    def reservar(self, nomes):
+        usados = set()
+        return [main.App._unique_output_path(n, ".docx", self.saida, usados) for n in nomes]
+
+    def gravados(self, caminhos):
+        for p in caminhos:
+            open(p, "w").close()
+        return len(self.saidas())
+
+    def test_nomes_que_diferem_so_em_maiusculas(self):
+        nomes = ["Relatorio", "relatorio", "RELATORIO", "relatorio"]
+        self.assertEqual(self.gravados(self.reservar(nomes)), 4)
+
+    def test_nomes_que_diferem_so_na_codificacao_do_acento(self):
+        nomes = [unicodedata.normalize(f, "relat\u00f3rio") for f in ("NFC", "NFD")]
+        self.assertEqual(self.gravados(self.reservar(nomes)), 2)
+
+    def test_resumo_do_lote_fica_visivel(self):
+        self.app._add_paths(self.textos(2))
+        self.converter()
+        self.assertTrue(self.app.bottom_idle.winfo_manager())
+        self.assertEqual(self.app.idle_label.cget("text"), "Concluído: 2/2 arquivos convertidos.")
+
+    def test_reclicar_na_mesma_opcao_nao_reconverte(self):
+        self.app._select_format("pdf")
+        self.app._add_paths(self.textos(1))
+        self.converter()
+        self.app._select_format("pdf")
+        self.app.pdf_page.set(self.app.pdf_page.get())
+        self.assertEqual(self.status(), [main.STATUS_CONCLUIDO])
+
+    def test_detalhes_mostram_o_motivo_sem_traceback(self):
+        ruim = os.path.join(self.dir, "a.png")
+        open(ruim, "wb").write(b"png")
+        self.app._add_paths([ruim])
+        self.converter()
+        with mock.patch.object(main.messagebox, "showinfo") as aviso:
+            self.app._view_log(ruim)
+        self.assertEqual(aviso.call_args[0][1], "Tipo de arquivo não suportado: .png")
+
+    def test_contagem_no_singular(self):
+        self.app._add_paths(self.textos(1))
+        self.assertEqual(self.app.subtitle_label.cget("text"), "1 arquivo na fila")
+
+    def test_pasta_de_saida_sumiu_avisa_uma_vez(self):
+        self.app._add_paths(self.textos(3))
+        self.app.pasta_escolhida = os.path.join(self.dir, "pendrive")
+        with mock.patch.object(main.messagebox, "showwarning") as aviso:
+            self.app._start_batch()
+        aviso.assert_called_once()
+        self.assertFalse(self.app._converting)
+        self.assertEqual(self.status(), [main.STATUS_PENDENTE] * 3)
+
+    def converter_sem_escolher_pasta(self):
+        self.app.pasta_escolhida = ""
+        self.app._start_batch()
+        fim = time.time() + 120
+        while self.app._converting and time.time() < fim:
+            self.app.update()
+            time.sleep(0.01)
+        self.app.update()
+
+    def test_sem_pasta_escolhida_cada_arquivo_fica_na_propria_pasta(self):
+        a, b = self.textos(1, "a", nome="igual"), self.textos(1, "b", nome="igual")
+        self.app._add_paths(a + b)
+        self.converter_sem_escolher_pasta()
+        for origem in a + b:
+            self.assertEqual(sorted(os.listdir(os.path.dirname(origem))), ["igual.md", "igual_convertido.docx"])
+
+    def test_destino_sem_pasta_escolhida_diz_que_e_a_de_cada_arquivo(self):
+        self.app.pasta_escolhida = ""
+        self.app._refresh_dest()
+        self.app._add_paths(self.textos(1))
+        self.assertEqual(self.app.dest_label.cget("text"), "Mesma pasta de cada arquivo")
+
+    def test_fechar_no_meio_do_lote_pede_confirmacao(self):
+        self.app._converting = True
+        with mock.patch.object(main.messagebox, "askyesno", return_value=False) as pergunta:
+            self.app._fechar()
+        pergunta.assert_called_once()
+        self.assertTrue(self.app.winfo_exists())
+        self.assertFalse(self.app._cancel_event.is_set())
+        with mock.patch.object(main.messagebox, "askyesno", return_value=True):
+            self.app._fechar()
+        self.assertTrue(self.app._cancel_event.is_set())
+
+    def test_fechar_sem_lote_nao_pergunta(self):
+        with mock.patch.object(main.messagebox, "askyesno") as pergunta:
+            self.app._fechar()
+        pergunta.assert_not_called()
 
 
 if __name__ == "__main__":

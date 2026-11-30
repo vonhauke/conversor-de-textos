@@ -186,13 +186,14 @@ def _doc_to_docx(path, work):
                 word.Quit()
             return destino, "docx"
     raise RuntimeError(
-        "Arquivos .doc (Word 97-2003) só podem ser lidos no Mac ou com o Word instalado. "
+        "Arquivos .doc (Word 97-2003) só podem ser lidos no Mac. "
         "Abra o arquivo no Word ou no LibreOffice e salve como .docx."
     )
 
 
 # --------------------------------------------------------------------------- PDF -> HTML
-_BULLETS = ("•", "◦", "▪", "‣", "●", "○", "■", "–", "-", "*", "·")
+# O travessão (– ou —) fica fora: em português ele abre falas de diálogo.
+_BULLETS = ("•", "◦", "▪", "‣", "●", "○", "■", "-", "*", "·")
 _NUMBERED = re.compile(r"^\s*(\d{1,3}|[a-zA-Z])[.)]\s+")
 
 
@@ -211,14 +212,34 @@ def _span_html(span):
     return texto
 
 
-def _join_lines(linhas):
+def _manter_hifen(antes, depois, vocabulario):
+    """A linha terminou em "antes-" e a seguinte começa com "depois": o hífen faz parte da palavra?
+    Primeiro vale como o próprio documento escreve a palavra no meio das linhas; sem essa pista,
+    regras conservadoras do português."""
+    antes, depois = antes.lower(), depois.lower()
+    if f"{antes}-{depois}" in vocabulario:
+        return True
+    if antes + depois in vocabulario:
+        return False
+    return (
+        "-" in antes  # pé-de- / moleque
+        or antes in ("bem", "recém", "vice")
+        or depois in ("feira", "lhe", "lhes")  # segunda-feira, disse-lhe
+    )
+
+
+def _join_lines(linhas, vocabulario=frozenset()):
     """Junta as linhas de um parágrafo, desfazendo hifenização de fim de linha."""
     resultado = ""
     for linha in linhas:
         if not resultado:
             resultado = linha
         elif re.search(r"\w-$", resultado) and linha[:1].islower():
-            resultado = resultado[:-1] + linha
+            antes = re.search(r"([\w-]+)-$", resultado).group(1)
+            depois = re.match(r"\w*", linha).group(0)
+            if not _manter_hifen(antes, depois, vocabulario):
+                resultado = resultado[:-1]
+            resultado += linha
         else:
             resultado += " " + linha
     # tags iguais coladas (ex.: </strong> <strong>) ficam como uma só
@@ -273,6 +294,14 @@ def pdf_to_html(path, media_dir):
             "Este PDF não tem texto selecionável (provavelmente é uma digitalização/foto). "
             "Seria preciso OCR para extrair o texto."
         )
+
+    # Palavras como o documento as escreve, para decidir hifens de fim de linha.
+    vocabulario = set()
+    for _, dados, _ in paginas:
+        for bloco in dados["blocks"]:
+            for linha in bloco.get("lines", []):
+                texto = "".join(s["text"] for s in linha["spans"])
+                vocabulario.update(p.lower() for p in re.findall(r"\w+(?:-\w+)*", texto))
 
     corpo = tamanhos.most_common(1)[0][0]
     # Tamanhos claramente maiores que o corpo do texto viram títulos (h1, h2, h3 do maior para o menor).
@@ -340,7 +369,7 @@ def pdf_to_html(path, media_dir):
             if tamanho in nivel and len(texto_puro) < 200:
                 fechar_lista()
                 h = nivel[tamanho]
-                titulo = re.sub(r"</?strong>", "", _join_lines(linhas))
+                titulo = re.sub(r"</?strong>", "", _join_lines(linhas, vocabulario))
                 partes.append(f"<h{h}>{titulo}</h{h}>")
                 continue
 
@@ -370,13 +399,21 @@ def pdf_to_html(path, media_dir):
                     atual.append(l)
                 itens.append(atual)
                 for item in itens:
-                    t = _join_lines(item)
-                    t = re.sub(r"^(\s*(<[^>]+>)*\s*)([•◦▪‣●○■–\-*·]|\d{1,3}[.)]|[a-zA-Z][.)])\s*", r"\1", t, count=1)
+                    t = _join_lines(item, vocabulario)
+                    t = re.sub(r"^(\s*(<[^>]+>)*\s*)([•◦▪‣●○■\-*·]|\d{1,3}[.)]|[a-zA-Z][.)])\s*", r"\1", t, count=1)
                     partes.append(f"<li>{t}</li>")
                 continue
 
             fechar_lista()
-            partes.append(f"<p>{_join_lines(linhas)}</p>")
+            # uma nova fala (travessão depois do fim de uma frase) abre um novo parágrafo
+            falas = [[linhas[0]]]
+            for linha in linhas[1:]:
+                anterior = re.sub(r"<[^>]+>", "", falas[-1][-1]).rstrip()
+                inicio = re.sub(r"<[^>]+>", "", linha).lstrip()
+                if inicio.startswith(("–", "—")) and anterior.endswith((".", "!", "?", ":", "…")):
+                    falas.append([])
+                falas[-1].append(linha)
+            partes.extend(f"<p>{_join_lines(fala, vocabulario)}</p>" for fala in falas)
     fechar_lista()
 
     titulo = (doc.metadata or {}).get("title") or os.path.splitext(os.path.basename(path))[0]
@@ -437,11 +474,19 @@ def html_to_pdf(html_txt, pasta_recursos, destino, page_size="a4", fonte="serif"
     )
     writer = pymupdf.DocumentWriter(destino)
     mais = True
-    while mais:
-        dev = writer.begin_page(pagina)
-        mais, _ = story.place(area)
-        story.draw(dev)
-        writer.end_page()
+    try:
+        while mais:
+            dev = writer.begin_page(pagina)
+            mais, _ = story.place(area)
+            story.draw(dev)
+            writer.end_page()
+    except Exception:
+        # solta o arquivo (no Windows, aberto não dá para apagar) sem esconder o erro original
+        try:
+            writer.close()
+        except Exception:
+            pass
+        raise
     writer.close()
 
 
