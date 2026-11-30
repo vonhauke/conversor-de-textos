@@ -102,6 +102,14 @@ python3 build_mac.py
 
 O app é copiado para a pasta Aplicativos.
 
+## Builds automáticos
+
+A cada envio para o GitHub, o Actions gera o `.exe` (Windows) e o `.app` (Mac Apple Silicon e Intel).
+Para baixar: aba **Actions** → clique na execução → **Artifacts** (ficam 30 dias).
+
+> O app do Mac não é assinado pela Apple. Na primeira vez, clique com o botão direito → **Abrir**,
+> ou vá em Ajustes do Sistema → Privacidade e Segurança → **Abrir Mesmo Assim**.
+
 ## Estrutura
 
 | Arquivo | Função |
