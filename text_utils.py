@@ -104,8 +104,18 @@ def output_extension(fmt):
 
 # --------------------------------------------------------------------------- pandoc
 def _pandoc_path():
-    caminho = pypandoc.get_pandoc_path()
-    if not caminho or not os.path.exists(caminho):
+    """Prefere o pandoc embutido no pypandoc_binary (versão conhecida); se não houver, usa o do sistema."""
+    embutido = os.path.join(os.path.dirname(pypandoc.__file__), "files",
+                            "pandoc.exe" if sys.platform == "win32" else "pandoc")
+    if os.path.isfile(embutido):
+        return embutido
+    try:
+        caminho = pypandoc.get_pandoc_path()
+    except OSError:
+        caminho = None
+    # o pypandoc devolve só "pandoc" quando ele está no PATH
+    caminho = caminho and (caminho if os.path.isfile(caminho) else shutil.which(caminho))
+    if not caminho:
         raise RuntimeError("Pandoc não encontrado. Instale com  pip install pypandoc_binary")
     return caminho
 
